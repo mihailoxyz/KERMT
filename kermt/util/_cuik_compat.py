@@ -23,11 +23,16 @@ message if neither variant is present.
 """
 from __future__ import annotations
 
-import cuik_molmaker
+try:
+    import cuik_molmaker
+except ImportError:
+    cuik_molmaker = None
 import torch
 
 
 def _resolve(new_name: str, old_name: str):
+    if cuik_molmaker is None:
+        return None
     fn = getattr(cuik_molmaker, new_name, None)
     if fn is not None:
         return fn

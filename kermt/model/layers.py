@@ -127,20 +127,62 @@ class Readout(nn.Module):
         :return:
         """
         # Readout
-        mol_vecs = []
         self.attns = []
-        for _, (a_start, a_size) in enumerate(scope):
+        if self.rtype != "self_attention":
+            scope_t = (
+                scope
+                if isinstance(scope, torch.Tensor)
+                else torch.tensor(scope, dtype=torch.long)
+            )
+            batch_size = scope_t.shape[0]
+            mol_vecs = embeddings.new_zeros((batch_size, embeddings.shape[1]))
+            if batch_size == 0:
+                return mol_vecs
+            starts = scope_t[:, 0]
+            sizes = scope_t[:, 1]
+            total = int(sizes.sum().item())
+            if total == 0:
+                return mol_vecs
+
+            # Vectorized segment-mean readout avoids B per-molecule NarrowBackward0
+            # full-tensor gradient allocations (O(B^2) -> O(N)) and avoids mixed-device
+            # 0-D CPU view scalar division bugs on MPS (pytorch/pytorch#187117).
+            mol_ids = torch.repeat_interleave(
+                torch.arange(batch_size, dtype=torch.long, device=sizes.device),
+                sizes,
+            ).to(embeddings.device)
+            is_contiguous = batch_size == 1 or bool(
+                torch.equal(starts[1:], starts[:-1] + sizes[:-1])
+            )
+            if is_contiguous:
+                src = embeddings.narrow(0, int(starts[0].item()), total)
+            else:
+                offsets = starts - (sizes.cumsum(dim=0) - sizes)
+                row_ids = (
+                    torch.arange(total, dtype=torch.long, device=sizes.device)
+                    + torch.repeat_interleave(offsets, sizes)
+                ).to(embeddings.device)
+                src = embeddings.index_select(0, row_ids)
+
+            mol_vecs.index_add_(0, mol_ids, src)
+            counts = (
+                sizes.clamp_min(1)
+                .to(device=embeddings.device, dtype=embeddings.dtype)
+                .unsqueeze(1)
+            )
+            return mol_vecs / counts
+
+        mol_vecs = []
+        scope_list = scope.tolist() if isinstance(scope, torch.Tensor) else scope
+        for a_start, a_size in scope_list:
             if a_size == 0:
                 mol_vecs.append(self.cached_zero_vector)
             else:
                 cur_hiddens = embeddings.narrow(0, a_start, a_size)
-                if self.rtype == "self_attention":
-                    cur_hiddens, attn = self.attn(cur_hiddens)
-                    cur_hiddens = cur_hiddens.flatten()
-                    # Temporarily disable. Enable it if you want to save attentions.
-                    # self.attns.append(attn.cpu().detach().numpy())
-                else:
-                    cur_hiddens = cur_hiddens.sum(dim=0) / a_size
+                cur_hiddens, attn = self.attn(cur_hiddens)
+                cur_hiddens = cur_hiddens.flatten()
+                # Temporarily disable. Enable it if you want to save attentions.
+                # self.attns.append(attn.cpu().detach().numpy())
                 mol_vecs.append(cur_hiddens)
 
         mol_vecs = torch.stack(mol_vecs, dim=0)  # (num_molecules, hidden_size)
@@ -885,9 +927,17 @@ class GTransEncoder(nn.Module):
 
     def forward(self, batch, features_batch = None):
         f_atoms, f_bonds, a2b, b2a, b2revb, a_scope, b_scope, a2a = batch
-        if self.cuda or next(self.parameters()).is_cuda:
-            f_atoms, f_bonds, a2b, b2a, b2revb = f_atoms.cuda(), f_bonds.cuda(), a2b.cuda(), b2a.cuda(), b2revb.cuda()
-            a2a = a2a.cuda()
+        param_dev = next(self.parameters()).device
+        target_dev = torch.device("cuda") if (self.cuda and param_dev.type == "cpu") else param_dev
+        if target_dev.type != "cpu":
+            f_atoms, f_bonds, a2b, b2a, b2revb = (
+                f_atoms.to(target_dev),
+                f_bonds.to(target_dev),
+                a2b.to(target_dev),
+                b2a.to(target_dev),
+                b2revb.to(target_dev),
+            )
+            a2a = a2a.to(target_dev)
 
         node_batch = f_atoms, f_bonds, a2b, b2a, b2revb, a_scope, b_scope, a2a
         edge_batch = f_atoms, f_bonds, a2b, b2a, b2revb, a_scope, b_scope, a2a

@@ -36,7 +36,10 @@
 # SOFTWARE.
 from dataclasses import dataclass
 import numpy as np
-import cuik_molmaker
+try:
+    import cuik_molmaker
+except ImportError:
+    cuik_molmaker = None
 from kermt.util._cuik_compat import (
     atom_onehot_feature_names_to_tensor,
     atom_float_feature_names_to_tensor,

@@ -23,6 +23,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 import pytest
+pytest.importorskip("cuik_molmaker")
 import torch
 import pandas as pd
 from argparse import Namespace

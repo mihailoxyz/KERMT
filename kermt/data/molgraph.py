@@ -48,10 +48,6 @@ from rdkit import Chem
 
 from rdkit import RDLogger
 RDLogger.DisableLog('rdApp.*')
-import cuik_molmaker
-import torch
-from cuik_molmaker.mol_features import MoleculeFeaturizer
-from descriptastorus.descriptors import rdDescriptors, rdNormalizedDescriptors
 from kermt.util.features import FeatureRange, get_feature_range
 from kermt.util._cuik_compat import (
     atom_onehot_feature_names_to_tensor,
@@ -59,6 +55,18 @@ from kermt.util._cuik_compat import (
     bond_feature_names_to_tensor,
     to_float_tensor,
 )
+try:
+    import cuik_molmaker
+    from cuik_molmaker.mol_features import MoleculeFeaturizer
+except ImportError:
+    cuik_molmaker = None
+    MoleculeFeaturizer = None
+
+try:
+    from descriptastorus.descriptors import rdDescriptors, rdNormalizedDescriptors
+except ImportError:
+    rdDescriptors = None
+    rdNormalizedDescriptors = None
 
 # Atom feature sizes
 MAX_ATOMIC_NUM = 100
@@ -532,6 +540,11 @@ class MolCollator(object):
         elif args.features_generator is None:
             self.rdkit2d_featurizer = None
         elif "rdkit_2d_normalized_cuik_molmaker" in args.features_generator:
+            if MoleculeFeaturizer is None or rdDescriptors is None:
+                raise ImportError(
+                    "cuik_molmaker and descriptastorus are required when using "
+                    "'rdkit_2d_normalized_cuik_molmaker'."
+                )
             # Get reference list of RDKit 2D descriptors from descriptastorus
             desc_ref = [x[0] for x in rdDescriptors.RDKit2D().columns]
             self.rdkit2d_featurizer = MoleculeFeaturizer(molecular_descriptor_type="rdkit2D", rdkit2D_descriptor_list = desc_ref, rdkit2D_normalization_type=args.rdkit2D_normalization_type)
@@ -539,6 +552,10 @@ class MolCollator(object):
             self.rdkit2d_featurizer = None
 
         if args.use_cuikmolmaker_featurization:
+            if cuik_molmaker is None:
+                raise ImportError(
+                    "cuik_molmaker is required when --use_cuikmolmaker_featurization is enabled."
+                )
             # Form feature arrays for cuik-molmaker
             self.cmm_feature_arrays = {}
             atom_onehot_props = ["atomic-number", "total-degree", "formal-charge", "chirality",

@@ -25,7 +25,10 @@ from kermt.data.moldataset import MoleculeDatapoint
 from kermt.data.task_labels import atom_to_vocab, bond_to_vocab
 from kermt.util.features import get_feature_range
 
-import cuik_molmaker
+try:
+    import cuik_molmaker
+except ImportError:
+    cuik_molmaker = None
 from kermt.util._cuik_compat import (
     atom_onehot_feature_names_to_tensor,
     atom_float_feature_names_to_tensor,
