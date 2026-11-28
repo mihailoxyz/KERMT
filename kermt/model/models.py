@@ -1281,8 +1281,6 @@ class KermtFpGeneration(nn.Module):
 
         if features_batch[0] is not None:
             features_batch = torch.from_numpy(np.stack(features_batch)).float()
-            if self.iscuda:
-                features_batch = features_batch.cuda()
             features_batch = features_batch.to(output["atom_from_atom"])
             if len(features_batch.shape) == 1:
                 features_batch = features_batch.view([1, features_batch.shape[0]])
@@ -1463,8 +1461,6 @@ class KermtFinetuneTask(nn.Module):
 
         if features_batch[0] is not None:
             features_batch = torch.from_numpy(np.stack(features_batch)).float()
-            if self.iscuda:
-                features_batch = features_batch.cuda()
             features_batch = features_batch.to(output["atom_from_atom"])
             if len(features_batch.shape) == 1:
                 features_batch = features_batch.view([1, features_batch.shape[0]])
